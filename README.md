@@ -8,8 +8,8 @@ An iPhone app for timing how long you can hold an upright posture.
 
 ## Get it onto an iPhone from Windows
 
-1. Every push to `main` builds the app on a GitHub Mac. Open the run under **Actions** and download any artifact whose name starts with **PostureStopwatch**.
-2. Unzip it. Install `PostureStopwatch.ipa` with [Sideloadly](https://sideloadly.io). Leave **Remove app extensions** off, because the widget is an extension.
+1. Every push to `main` builds the app on a GitHub Mac and publishes it under **Releases**. Download `PostureStopwatch.ipa` from the newest one. Each release also has simulator screenshots.
+2. Install it with [Sideloadly](https://sideloadly.io). Leave **Remove app extensions** off, because the widget is an extension.
 3. If that file will not install, use `PostureStopwatch-no-app-group.ipa`. The widget's button should still work, but the widget cannot show the next reminder or the running time. The live stopwatch card can.
 4. Open the app once and tap **Allow reminders** on the Reminders tab.
 

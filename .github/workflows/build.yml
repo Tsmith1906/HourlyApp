@@ -21,13 +21,11 @@ jobs:
       - run: swift test --package-path PostureCore
 
   build:
-    # GitHub is short of Macs at times and cancels a job that waits 15 minutes,
-    # so ask for three kinds of Mac. Any one that finishes gives a usable app.
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-26, macos-15, macos-26-intel]
-    runs-on: ${{ matrix.mac }}
+    # GitHub is short of Apple silicon Macs and cancels jobs that wait 15 minutes.
+    # Intel Macs have been free. If that changes, try macos-26 or macos-15 here.
+    runs-on: macos-26-intel
+    permissions:
+      contents: write
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -58,11 +56,13 @@ jobs:
           codesign --force --sign - --entitlements Config/App.entitlements "$app"
           (cd out && zip -qry PostureStopwatch.ipa Payload)
 
-      - uses: actions/upload-artifact@v6
-        with:
-          name: PostureStopwatch-${{ matrix.mac }}
-          path: out/*.ipa
-          if-no-files-found: error
+      - name: Publish the app file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" out/*.ipa --target "$GITHUB_SHA" \
+            --title "Build $GITHUB_RUN_NUMBER" \
+            --notes "Install PostureStopwatch.ipa with Sideloadly. The other .ipa is a fallback, see the README."
 
       - name: Screenshots from the simulator
         run: |
@@ -80,7 +80,7 @@ jobs:
             xcrun simctl io "$id" screenshot "shots/$screen.png"
           done
 
-      - uses: actions/upload-artifact@v6
-        with:
-          name: screenshots-${{ matrix.mac }}
-          path: shots/*.png
+      - name: Publish the screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "build-$GITHUB_RUN_NUMBER" shots/*.png
