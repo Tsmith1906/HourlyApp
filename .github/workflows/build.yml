@@ -76,7 +76,7 @@ jobs:
           mkdir -p shots
           for screen in stopwatch history reminders; do
             xcrun simctl launch --terminate-running-process "$id" com.personal.posturestopwatch -sampleData YES -screen "$screen"
-            sleep 8
+            sleep 30  # the simulator is slow on Intel Macs
             xcrun simctl io "$id" screenshot "shots/$screen.png"
           done
 
