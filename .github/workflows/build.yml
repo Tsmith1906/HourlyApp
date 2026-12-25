@@ -34,8 +34,11 @@ jobs:
 
       - name: Generate the Xcode project
         run: |
-          brew install xcodegen
-          xcodegen generate
+          # The ready-made release runs on both kinds of Mac; Homebrew has no Intel build.
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
+          echo "a760b4bf97460341316a2c00d8c87b2946c6c2729eb57e9a72abb3ef7bc0ef82  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: Build for iPhone
         run: |
