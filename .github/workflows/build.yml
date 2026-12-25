@@ -4,11 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      mac:
-        description: Mac to build on
-        type: choice
-        options: [macos-15, macos-26, macos-26-intel]
 
 permissions:
   contents: read
@@ -26,9 +21,13 @@ jobs:
       - run: swift test --package-path PostureCore
 
   build:
-    # GitHub is short of Macs at times and cancels a job that waits 15 minutes.
-    # Re-run it, or start the workflow by hand and pick another kind of Mac.
-    runs-on: ${{ inputs.mac || 'macos-15' }}
+    # GitHub is short of Macs at times and cancels a job that waits 15 minutes,
+    # so ask for three kinds of Mac. Any one that finishes gives a usable app.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -58,7 +57,7 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: PostureStopwatch
+          name: PostureStopwatch-${{ matrix.mac }}
           path: out/*.ipa
           if-no-files-found: error
 
@@ -80,5 +79,5 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.mac }}
           path: shots/*.png
