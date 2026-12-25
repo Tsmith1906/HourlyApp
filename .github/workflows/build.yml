@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Mac to build on
+        type: choice
+        options: [macos-15, macos-26, macos-26-intel]
 
 permissions:
   contents: read
@@ -13,14 +18,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test --package-path PostureCore
+
   build:
-    runs-on: macos-26
+    # GitHub is short of Macs at times and cancels a job that waits 15 minutes.
+    # Re-run it, or start the workflow by hand and pick another kind of Mac.
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-
-      - name: Test the core logic
-        run: swift test --package-path PostureCore
 
       - name: Generate the Xcode project
         run: |
