@@ -1,86 +1,37 @@
-name: Build
-
+name: Check Reminders screen
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
-
+    branches: [check-reminders-screen]
 permissions:
   contents: read
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    container: swift:6.1
-    steps:
-      - uses: actions/checkout@v5
-      - run: swift test --package-path PostureCore
-
-  build:
-    # GitHub is short of Apple silicon Macs and cancels jobs that wait 15 minutes.
-    # Intel Macs have been free. If that changes, try macos-26 or macos-15 here.
+  look:
     runs-on: macos-26-intel
-    permissions:
-      contents: write
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-
-      - name: Generate the Xcode project
-        run: |
-          # The ready-made release runs on both kinds of Mac; Homebrew has no Intel build.
+      - run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
           echo "a760b4bf97460341316a2c00d8c87b2946c6c2729eb57e9a72abb3ef7bc0ef82  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-
-      - name: Build for iPhone
-        run: |
-          xcodebuild build -project PostureStopwatch.xcodeproj -scheme PostureStopwatch \
-            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-
-      - name: Package
-        run: |
-          mkdir -p out/Payload
-          app=out/Payload/PostureStopwatch.app
-          cp -R build/Build/Products/Release-iphoneos/PostureStopwatch.app "$app"
-          # Fallback build with no App Group, in case the installer rejects the main one.
-          (cd out && zip -qry PostureStopwatch-no-app-group.ipa Payload)
-          # A placeholder signature records the App Group, so the installer knows to request it.
-          codesign --force --sign - --entitlements Config/Widget.entitlements "$app/PlugIns/PostureWidget.appex"
-          codesign --force --sign - --entitlements Config/App.entitlements "$app"
-          (cd out && zip -qry PostureStopwatch.ipa Payload)
-
-      - name: Publish the app file
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-$GITHUB_RUN_NUMBER" out/*.ipa --target "$GITHUB_SHA" \
-            --title "Build $GITHUB_RUN_NUMBER" \
-            --notes "Install PostureStopwatch.ipa with Sideloadly. The other .ipa is a fallback, see the README."
-
-      - name: Screenshots from the simulator
-        run: |
-          xcodebuild build -project PostureStopwatch.xcodeproj -scheme PostureStopwatch \
-            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
           xcrun simctl boot "$id"
-          xcrun simctl bootstatus "$id"
+          xcodebuild build -quiet -project PostureStopwatch.xcodeproj -scheme PostureStopwatch \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus "$id" > /dev/null
           xcrun simctl install "$id" build-sim/Build/Products/Debug-iphonesimulator/PostureStopwatch.app
-          mkdir -p shots
-          for screen in stopwatch history reminders; do
+          shoot() {
+            xcrun simctl io "$id" screenshot s.png
+            sips -Z 700 -s format jpeg -s formatOptions 50 s.png --out s.jpg > /dev/null
+            echo "SHOT $1 $(base64 -i s.jpg | tr -d '\n')"
+            ps -Ao pid,%cpu,time,comm | grep PostureStopwatch.app/PostureStopwatch | grep -v grep || echo "NOT RUNNING"
+          }
+          for screen in stopwatch reminders; do
             xcrun simctl launch --terminate-running-process "$id" com.personal.posturestopwatch -sampleData YES -screen "$screen"
-            sleep 8
-            xcrun simctl io "$id" screenshot "shots/$screen.png"
+            for t in 8 20 40; do sleep 15; shoot "$screen-$t"; done
+            pid=$(pgrep -f PostureStopwatch.app/PostureStopwatch | head -1)
+            sample "$pid" 3 -file sample.txt > /dev/null 2>&1 && head -60 sample.txt || true
           done
-
-      - name: Publish the screenshots
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "build-$GITHUB_RUN_NUMBER" shots/*.png
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null || true
