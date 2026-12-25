@@ -1,0 +1,73 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Test the core logic
+        run: swift test --package-path PostureCore
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for iPhone
+        run: |
+          xcodebuild build -project PostureStopwatch.xcodeproj -scheme PostureStopwatch \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+
+      - name: Package
+        run: |
+          mkdir -p out/Payload
+          app=out/Payload/PostureStopwatch.app
+          cp -R build/Build/Products/Release-iphoneos/PostureStopwatch.app "$app"
+          # Fallback build with no App Group, in case the installer rejects the main one.
+          (cd out && zip -qry PostureStopwatch-no-app-group.ipa Payload)
+          # A placeholder signature records the App Group, so the installer knows to request it.
+          codesign --force --sign - --entitlements Config/Widget.entitlements "$app/PlugIns/PostureWidget.appex"
+          codesign --force --sign - --entitlements Config/App.entitlements "$app"
+          (cd out && zip -qry PostureStopwatch.ipa Payload)
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PostureStopwatch
+          path: out/*.ipa
+          if-no-files-found: error
+
+      - name: Screenshots from the simulator
+        run: |
+          xcodebuild build -project PostureStopwatch.xcodeproj -scheme PostureStopwatch \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id"
+          xcrun simctl install "$id" build-sim/Build/Products/Debug-iphonesimulator/PostureStopwatch.app
+          mkdir -p shots
+          for screen in stopwatch history reminders; do
+            xcrun simctl launch --terminate-running-process "$id" com.personal.posturestopwatch -sampleData YES -screen "$screen"
+            sleep 8
+            xcrun simctl io "$id" screenshot "shots/$screen.png"
+          done
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: screenshots
+          path: shots/*.png
